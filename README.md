@@ -100,3 +100,7 @@ very large arguments.
 
 These are numerical methods, so answers are approximate. Repeated roots are
 less accurate than simple ones, and integrals with singularities may fail.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
