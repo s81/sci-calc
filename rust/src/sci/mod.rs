@@ -41,3 +41,35 @@ pub fn run(interp: &mut Interp, scope: &Scope, source: &str) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn output(source: &str) -> String {
+        let text = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
+        let sink = text.clone();
+        let mut interp = Interp::new(move |line| sink.borrow_mut().push_str(line));
+        if let Err(message) = run(&mut interp, &Scope::global(), source) {
+            return message;
+        }
+        let result = text.borrow().clone();
+        result
+    }
+
+    #[test]
+    fn tolerances_follow_the_size_of_the_numbers() {
+        let cases = [
+            ("abs(integrate(exp, 0, 30) / (exp(30) - 1) - 1) < 1e-9", "true"),
+            ("abs(solve(x -> x^2 - 2e12, 1e6) / sqrt(2e12) - 1) < 1e-12", "true"),
+            ("linsolve([[1e13, 0], [0, 1]], [1e13, 1])", "[1, 1]"),
+            ("linsolve([[1, 0], [0, 1]], [3e-11, 1])", "[3e-11, 1]"),
+            ("linsolve([[1, 2], [2, 4]], [1, 2])", "the system has no unique solution"),
+            ("roots([1, -1e-12])", "[1e-12]"),
+            ("roots([1, -1, 0, 0])", "[0, 0, 1]"),
+        ];
+        for (source, expected) in cases {
+            assert_eq!(output(source), expected, "{source}");
+        }
+    }
+}
