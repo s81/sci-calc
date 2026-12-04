@@ -1,0 +1,4 @@
+- Build Rust with `~/.cargo/bin/cargo build --release` from the `rust` folder.
+- After editing the example `.sci` scripts, rebuild the Rust window, since they are built in.
+- Never use `eval()` in the calculator; its parser is recursive descent.
+- Keep complex branch cuts matching Python's cmath so the Rust and Python Sci agree.

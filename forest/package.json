@@ -1,0 +1,12 @@
+{
+  "name": "forest",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun ./index.html",
+    "build": "bun build ./index.html --outdir=dist --minify"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  }
+}
