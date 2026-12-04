@@ -1,3 +1,5 @@
 __pycache__/
 *.pyc
 rust/target/
+forest/node_modules/
+forest/dist/
