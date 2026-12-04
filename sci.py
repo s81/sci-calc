@@ -458,7 +458,8 @@ def integrate(f, a, b):
         left = simpson(lo, mid, flo, fleft, fmid)
         right = simpson(mid, hi, fmid, fright, fhi)
         error = left + right - whole
-        if abs(error) <= 15 * tolerance:
+        # large values cannot meet an absolute tolerance, so a relative one also counts
+        if abs(error) <= 15 * max(tolerance, 1e-12 * abs(left + right)):
             return left + right + error / 15
         budget[0] -= 1
         if depth >= 50 or budget[0] <= 0:
@@ -489,7 +490,8 @@ def solve(f, guess):
             continue
         step = value / slope
         x = tidy(x - step)
-        if abs(step) < 1e-12 * max(1.0, abs(x)) and abs(f(x)) < 1e-6:
+        # the residual limit grows with the slope, as rounding noise in f(x) does
+        if abs(step) < 1e-12 * max(1.0, abs(x)) and abs(f(x)) < 1e-6 * max(1.0, abs(slope)):
             return clean(x)
     raise SciError("solve did not converge; try another starting guess")
 
@@ -501,9 +503,13 @@ def roots(coefficients):
         terms.pop(0)
     if len(terms) < 2:
         raise SciError("roots needs a polynomial of degree 1 or more")
+    zeros = 0   # trailing zero coefficients are exact roots at 0
+    while terms[-1] == 0:
+        terms.pop()
+        zeros += 1
     terms = [t / terms[0] for t in terms]
     degree = len(terms) - 1
-    radius = 1 + max(abs(t) for t in terms[1:])
+    radius = 1 + max((abs(t) for t in terms[1:]), default=0)
     found = [radius * cmath.exp(1j * (2 * math.pi * k / degree + 0.4)) for k in range(degree)]
     for _ in range(2000):
         largest = 0
@@ -515,14 +521,17 @@ def roots(coefficients):
             largest = max(largest, abs(step) / max(1.0, abs(x)))
         if largest < 1e-14:
             break
-    return sorted((clean(x) for x in found), key=lambda z: (z.real, z.imag))
+    return sorted((clean(x) for x in found + [0.0] * zeros), key=lambda z: (z.real, z.imag))
 
 
 def clean(value, tolerance=1e-10):
     """Remove floating-point noise such as 2.0000000000001 or 1e-17i."""
+    # near zero the limit shrinks with the value, so small answers are not lost
+    zero = min(tolerance, max(tolerance * abs(value), 1e-15))
+
     def part(x):
         near = round(x)
-        return float(near) if abs(x - near) < tolerance else x
+        return float(near) if abs(x - near) < (tolerance if near else zero) else x
     if isinstance(value, complex):
         return tidy(complex(part(value.real), part(value.imag)))
     return part(value)
@@ -533,11 +542,13 @@ def linsolve(matrix, vector):
     n = len(vector)
     if len(matrix) != n or any(len(row) != n for row in matrix):
         raise SciError("linsolve needs a square matrix matching the vector")
-    rows = [list(row) + [value] for row, value in zip(matrix, vector)]
-    scale = max((abs(x) for row in matrix for x in row), default=0)
+    rows = []
+    for row, value in zip(matrix, vector):
+        scale = max(abs(x) for x in row) or 1   # so that equations of any size compare
+        rows.append([x / scale for x in row] + [value / scale])
     for column in range(n):
         pivot = max(range(column, n), key=lambda r: abs(rows[r][column]))
-        if abs(rows[pivot][column]) <= scale * 1e-12:
+        if abs(rows[pivot][column]) <= 1e-12:
             raise SciError("the system has no unique solution")
         rows[column], rows[pivot] = rows[pivot], rows[column]
         for r in range(n):

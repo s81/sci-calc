@@ -181,7 +181,8 @@ impl Simpson {
         let left = Self::rule(lo, mid, flo, fleft, fmid);
         let right = Self::rule(mid, hi, fmid, fright, fhi);
         let error = left + right - whole;
-        if error.norm() <= 15.0 * tolerance {
+        // large values cannot meet an absolute tolerance, so a relative one also counts
+        if error.norm() <= 15.0 * tolerance.max(1e-12 * (left + right).norm()) {
             return Ok(left + right + error / 15.0);
         }
         self.budget -= 1;
@@ -214,9 +215,11 @@ fn integrate(interp: &mut Interp, args: &[Value]) -> Result<Value> {
 
 /// Remove floating-point noise such as 2.0000000000001 or 1e-17i.
 pub fn clean(z: Complex64) -> Value {
+    // near zero the limit shrinks with the value, so small answers are not lost
+    let zero = (1e-10 * z.norm()).clamp(1e-15, 1e-10);
     let part = |x: f64| {
         let near = x.round();
-        if (x - near).abs() < 1e-10 {
+        if (x - near).abs() < if near == 0.0 { zero } else { 1e-10 } {
             near + 0.0
         } else {
             x
@@ -244,7 +247,8 @@ fn solve(interp: &mut Interp, args: &[Value]) -> Result<Value> {
         if !(x.re.is_finite() && x.im.is_finite()) {
             break;
         }
-        if step.norm() < 1e-12 * x.norm().max(1.0) && sample(interp, &f, x)?.norm() < 1e-6 {
+        // the residual limit grows with the slope, as rounding noise in f(x) does
+        if step.norm() < 1e-12 * x.norm().max(1.0) && sample(interp, &f, x)?.norm() < 1e-6 * slope.norm().max(1.0) {
             return Ok(clean(x));
         }
     }
@@ -261,6 +265,11 @@ fn roots(interp: &mut Interp, args: &[Value]) -> Result<Value> {
     }
     if terms.len() > 201 {
         return Err("roots: the degree is too large".into());
+    }
+    let mut zeros = 0; // trailing zero coefficients are exact roots at 0
+    while terms.last().is_some_and(|t| t.norm() == 0.0) {
+        terms.pop();
+        zeros += 1;
     }
     let first = terms[0];
     for t in &mut terms {
@@ -295,6 +304,7 @@ fn roots(interp: &mut Interp, args: &[Value]) -> Result<Value> {
     }
     let mut cleaned: Vec<(Complex64, Value)> = found
         .into_iter()
+        .chain(std::iter::repeat_n(real_number(0.0), zeros))
         .map(|z| {
             let value = clean(z);
             value.complex().map(|c| (c, value))
@@ -313,23 +323,26 @@ fn linsolve(interp: &mut Interp, args: &[Value]) -> Result<Value> {
         return Err(shape.into());
     }
     let mut rows: Vec<Vec<Complex64>> = Vec::new();
-    let mut scale: f64 = 0.0;
     for (row, right) in matrix.iter().zip(vector) {
         let row = items(row)?;
         if row.len() != n {
             return Err(shape.into());
         }
         let mut numbers: Vec<Complex64> = row.iter().map(Value::complex).collect::<Result<_>>()?;
-        scale = numbers.iter().map(|x| x.norm()).fold(scale, f64::max);
+        // scale each equation, so that equations of any size compare
+        let mut scale = numbers.iter().map(|x| x.norm()).fold(0.0, f64::max);
+        if scale == 0.0 {
+            scale = 1.0;
+        }
         numbers.push(right.complex()?);
-        rows.push(numbers);
+        rows.push(numbers.into_iter().map(|x| x / scale).collect());
     }
     for column in 0..n {
         interp.check_stop()?;
         let pivot = (column..n)
             .max_by(|&a, &b| rows[a][column].norm().total_cmp(&rows[b][column].norm()))
             .expect("column range");
-        if rows[pivot][column].norm() <= scale * 1e-12 {
+        if rows[pivot][column].norm() <= 1e-12 {
             return Err("the system has no unique solution".into());
         }
         rows.swap(column, pivot);
